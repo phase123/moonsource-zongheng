@@ -1,0 +1,7 @@
+dist/
+test/
+*.log
+*.swp
+*~
+.DS_Store
+
