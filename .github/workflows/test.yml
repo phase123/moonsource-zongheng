@@ -1,0 +1,33 @@
+name: Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v4
+
+      - name: Checkout Moon v0.8.10
+        uses: actions/checkout@v4
+        with:
+          repository: AnkioTomas/moon
+          ref: v0.8.10
+          path: moon
+
+      - name: Install test runtime
+        run: sudo apt-get update && sudo apt-get install -y -o Acquire::Retries=3 luajit libsqlite3-dev
+
+      - name: Run tests
+        env:
+          MOON_DIR: ${{ github.workspace }}/moon
+        run: ./tools/run-tests.sh
