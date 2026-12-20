@@ -81,16 +81,19 @@ function Source:browseAsync(opts, cb)
     local handle = { cancelled = false, active = nil }
     local function run(config)
         if handle.cancelled then return end
-        local category, status = Mapper.parseNode(opts.node, config)
-        local groups = Mapper.storeGroups(config, category, status)
+        local category, status, subcategory, word, vip, order = Mapper.parseNode(opts.node, config)
+        local groups = Mapper.storeGroups(config, category, status, subcategory, word, vip, order)
         local pending = true
         local job = Browse.pages(function(page, done)
             return Client.storeSearchAsync({
                 category = category,
                 status = status,
+                subcategory = subcategory,
+                word = word,
+                vip = vip,
                 page = page,
                 page_size = 20,
-                order = "weekOrder",
+                order = order,
             }, function(books, meta)
                 if not books then done(nil, meta); return end
                 done(books, nil, meta and meta.has_more)

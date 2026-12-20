@@ -90,6 +90,7 @@ package.preload["source.chapter"] = function()
 end
 
 local hotspot_blob, page_blob, footprint_blob
+local browse_opts
 local cache_hotspots_calls = 0
 local cache_page_calls = 0
 local cache_page_ranges = {}
@@ -121,13 +122,24 @@ local client = {
     end,
     storeConfAsync = function(cb)
         cb({
-            categories = { { id = "0", title = "全部" }, { id = "8101", title = "玄幻奇幻" } },
+            categories = {
+                { id = "0", title = "全部", children = {} },
+                { id = "8101", title = "玄幻奇幻", children = {
+                    { id = "8415", title = "东方玄幻" },
+                } },
+            },
             statuses = { { id = "9", title = "全部" }, { id = "0", title = "连载中" } },
+            words = { { id = "0", title = "全部" }, { id = "1", title = "300万字以上" } },
+            vips = { { id = "9", title = "全部" }, { id = "0", title = "免费" } },
+            sorts = {
+                { id = "weekOrder", title = "热度最高" },
+                { id = "monthClick", title = "月点击" },
+            },
         })
         return { cancel = function() end }
     end,
     storeSearchAsync = function(opts, cb)
-        Assert.eq(opts.category, "8101")
+        browse_opts = opts
         cb({
             { source_id = "ext.zongheng", stable_id = "book-2", title = "分类书", authors = "作者" },
         }, { has_more = false })
@@ -266,11 +278,33 @@ end
 do
     local source = RegistrySource.new()
     local result, err
-    source:browseAsync({ node = "8101:0" }, function(res, reason) result, err = res, reason end)
+    source:browseAsync({ node = "8101:0:8415:1:0:monthClick" },
+        function(res, reason) result, err = res, reason end)
     Stubs.flush()
     Assert.is_nil(err)
     Assert.eq(result.data[1].title, "分类书")
-    Assert.eq(result.groups[1].active, "8101:0")
+    Assert.eq(result.groups[1].active, "8101:0:8415:1:0:monthClick")
+    Assert.eq(#result.groups, 6)
+    Assert.eq(browse_opts.category, "8101")
+    Assert.eq(browse_opts.status, "0")
+    Assert.eq(browse_opts.subcategory, "8415")
+    Assert.eq(browse_opts.word, "1")
+    Assert.eq(browse_opts.vip, "0")
+    Assert.eq(browse_opts.order, "monthClick")
+end
+
+do
+    local source = RegistrySource.new()
+    local result, err
+    source:browseAsync({ node = "8101:0" }, function(res, reason) result, err = res, reason end)
+    Stubs.flush()
+    Assert.is_nil(err)
+    Assert.eq(result.groups[1].active, "8101:0:0:0:9:weekOrder",
+        "旧两段节点继续按分类+状态解析")
+    Assert.eq(browse_opts.subcategory, "0")
+    Assert.eq(browse_opts.word, "0")
+    Assert.eq(browse_opts.vip, "9")
+    Assert.eq(browse_opts.order, "weekOrder")
 end
 
 do

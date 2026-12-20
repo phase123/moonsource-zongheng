@@ -53,36 +53,97 @@ do
                     { name = "全部", paramValue = "" },
                     { name = "玄幻奇幻", paramValue = "8101", categoryList = {
                         { name = "东方玄幻", paramValue = "8415" },
+                        { name = "诸天万界", paramValue = "8412" },
                     } },
                     { name = "都市", paramValue = "8103" },
                 },
             },
             filtrateTypeList = {
-                { paramName = "totalWord", filtrateOptionList = { { name = "全部", paramValue = "0" } } },
+                { paramName = "totalWord", filtrateOptionList = {
+                    { name = "全部", paramValue = "0" },
+                    { name = "300万字以上", paramValue = "1" },
+                    { name = "100万字以上", paramValue = "2" },
+                } },
                 { paramName = "serialStatus", filtrateOptionList = {
                     { name = "全部", paramValue = "9" },
                     { name = "连载中", paramValue = "0" },
                     { name = "已完结", paramValue = "1" },
+                } },
+                { paramName = "vip", filtrateOptionList = {
+                    { name = "全部", paramValue = "9" },
+                    { name = "免费", paramValue = "0" },
+                    { name = "VIP", paramValue = "1" },
+                } },
+            },
+            sortOptionList = {
+                { name = "热度最高", paramValue = "weekOrder" },
+                { name = "总点击", paramValue = "totalClick", subSortList = {
+                    { name = "总点击", paramValue = "totalClick" },
+                    { name = "月点击", paramValue = "monthClick" },
                 } },
             },
         },
     })
     Assert.is_nil(err)
     Assert.eq(#conf.categories, 3)
+    Assert.eq(#conf.categories[2].children, 2)
+    Assert.eq(conf.categories[2].children[1].id, "8415")
     Assert.eq(#conf.statuses, 3)
+    Assert.eq(#conf.words, 3)
+    Assert.eq(#conf.vips, 3)
+    Assert.eq(#conf.sorts, 3, "排序选项合并并去重子排序")
     Assert.eq(conf.categories[1].id, "0")
-    local category, status = Mapper.parseNode("8101:1", conf)
+
+    local category, status, subcategory, word, vip, order = Mapper.parseNode("8101:1", conf)
     Assert.eq(category, "8101")
     Assert.eq(status, "1")
+    Assert.eq(subcategory, "0")
+    Assert.eq(word, "0")
+    Assert.eq(vip, "9")
+    Assert.eq(order, "weekOrder")
+
+    category, status, subcategory, word, vip, order =
+        Mapper.parseNode("8101:0:8415:1:0:monthClick", conf)
+    Assert.eq(category, "8101")
+    Assert.eq(status, "0")
+    Assert.eq(subcategory, "8415")
+    Assert.eq(word, "1")
+    Assert.eq(vip, "0")
+    Assert.eq(order, "monthClick")
+
+    category, status, subcategory, word, vip, order =
+        Mapper.parseNode("8103:0:8415:99:99:bad", conf)
+    Assert.eq(category, "8103")
+    Assert.eq(status, "0")
+    Assert.eq(subcategory, "0", "没有子分类的父类会丢弃旧子分类")
+    Assert.eq(word, "0")
+    Assert.eq(vip, "9")
+    Assert.eq(order, "weekOrder")
+
     category, status = Mapper.parseNode("bad", conf)
     Assert.eq(category, "0")
     Assert.eq(status, "9")
-    local groups, node = Mapper.storeGroups(conf, "8101", "0")
-    Assert.eq(node, "8101:0")
-    Assert.eq(#groups, 2)
-    Assert.eq(groups[1].chips[2].id, "8101:0")
-    Assert.eq(groups[1].active, "8101:0")
-    Assert.eq(groups[2].chips[2].id, "8101:0")
+
+    local groups, node =
+        Mapper.storeGroups(conf, "8101", "0", "8415", "1", "0", "monthClick")
+    Assert.eq(node, "8101:0:8415:1:0:monthClick")
+    Assert.eq(#groups, 6)
+    Assert.eq(groups[1].title, "分类")
+    Assert.eq(groups[1].active, node)
+    Assert.eq(groups[1].chips[2].id, node)
+    Assert.eq(groups[1].chips[3].id, "8103:0:0:1:0:monthClick", "切换大类先清空子分类")
+    Assert.eq(groups[2].title, "子分类")
+    Assert.eq(groups[2].chips[2].id, node)
+    Assert.eq(groups[3].chips[2].id, node)
+    Assert.eq(groups[4].chips[2].id, node)
+    Assert.eq(groups[5].chips[2].id, node)
+    Assert.eq(groups[6].chips[3].id, node)
+
+    local plain_groups, plain_node =
+        Mapper.storeGroups(conf, "8103", "9", "0", "0", "9", "weekOrder")
+    Assert.eq(plain_node, "8103:9:0:0:9:weekOrder")
+    Assert.eq(#plain_groups, 5, "无子分类的大类不展示空子分类组")
+    Assert.eq(plain_groups[1].active, plain_node)
 end
 
 do

@@ -25,7 +25,6 @@ local SOURCE_ID = "ext.zongheng"
 local BASE_WWW = "https://www.zongheng.com"
 local BASE_SEARCH = "https://search.zongheng.com"
 local BASE_BOOKAPI = "https://bookapi.zongheng.com"
-local BASE_WWWAPI = "https://wwwapi.zongheng.com"
 local BASE_HOMEAPI = "https://homeapi.zongheng.com"
 local BASE_HOME = "https://home.zongheng.com"
 local BASE_READ = "https://read.zongheng.com"
@@ -185,6 +184,7 @@ local function post_json(url, fields, cookie, cb, opts)
     local body = Text.formEncode(fields or {})
     local request_headers = headers(cookie, opts.referer, opts.origin)
     request_headers["Content-Type"] = "application/x-www-form-urlencoded"
+    if opts.host then request_headers.Host = opts.host end
     return request_once("POST", url, body, {
         headers = request_headers,
         timeout = TIMEOUT,
@@ -403,16 +403,20 @@ function Client.storeSearchAsync(opts, cb)
     opts = opts or {}
     local category = tostring(opts.category or "0")
     local status = tostring(opts.status or "9")
+    local subcategory = tostring(opts.subcategory or "0")
+    local word = tostring(opts.word or "0")
+    local vip = tostring(opts.vip or "9")
+    local order = tostring(opts.order or "weekOrder")
     local fields = {
         bookType = 0,
         worksTypes = category,
-        subWorksTypes = 0,
-        totalWord = 0,
+        subWorksTypes = subcategory,
+        totalWord = word,
         serialStatus = status,
-        vip = 9,
+        vip = vip,
         categoryPid = category,
-        categoryId = 0,
-        order = opts.order or "weekOrder",
+        categoryId = subcategory,
+        order = order,
         pageNum = opts.page or 1,
         pageSize = opts.page_size or 20,
         naodongFilter = 0,
@@ -527,7 +531,8 @@ end
 function Client.addShelfAsync(book_id, cb)
     local cookie = Client.cookie()
     if not cookie then return defer(cb, nil, _("未登录纵横中文网")) end
-    return post_json(BASE_WWWAPI .. "/api/user/addbookshelf", {
+    -- wwwapi 的 DNS 当前返回内网地址；公共网关仍按 Host 路由到该服务。
+    return post_json(BASE_HOMEAPI .. "/api/user/addbookshelf", {
         bookId = tostring(book_id),
     }, cookie, function(wire, err)
         if not wire then cb(nil, err); return end
@@ -536,12 +541,14 @@ function Client.addShelfAsync(book_id, cb)
             return
         end
         local code = tonumber(wire.code)
-        if code and code ~= 0 and code ~= 200 then
+        -- 实际成功码为 42，同时兼容 0 / 200。
+        if code and code ~= 0 and code ~= 42 and code ~= 200 then
             cb(nil, api_error_message(wire, _("纵横书架加入失败")))
             return
         end
         cb(true)
     end, {
+        host = "wwwapi.zongheng.com",
         referer = BASE_WWW .. "/detail/" .. tostring(book_id),
         origin = BASE_WWW,
     })

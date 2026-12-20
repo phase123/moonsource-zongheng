@@ -221,6 +221,37 @@ function Mapper.searchPage(wire)
     }
 end
 
+local function options(rows, default_id)
+    local out = {}
+    for _idx, row in ipairs(type(rows) == "table" and rows or {}) do
+        local id = row.paramValue
+        if id == nil or tostring(id) == "" then id = default_id end
+        if id ~= nil and tostring(id) ~= "" then
+            id = tostring(id)
+            out[#out + 1] = { id = id, title = cleanText(row.name) or id }
+        end
+    end
+    return out
+end
+
+local function filterRows(result, name)
+    for _idx, group in ipairs(type(result.filtrateTypeList) == "table" and result.filtrateTypeList or {}) do
+        if group.paramName == name then return group.filtrateOptionList end
+    end
+    return nil
+end
+
+local function appendSorts(out, seen, rows)
+    for _idx, row in ipairs(type(rows) == "table" and rows or {}) do
+        local id = row.paramValue and tostring(row.paramValue) or ""
+        if id ~= "" and not seen[id] then
+            seen[id] = true
+            out[#out + 1] = { id = id, title = cleanText(row.name) or id }
+        end
+        appendSorts(out, seen, row.subSortList)
+    end
+end
+
 --- 分类筛选配置。
 ---@return table|nil config, string|nil err
 function Mapper.storeConfig(wire)
@@ -230,24 +261,22 @@ function Mapper.storeConfig(wire)
     local raw_categories = type(result.categoryList) == "table"
         and result.categoryList.list or nil
     for _idx, row in ipairs(type(raw_categories) == "table" and raw_categories or {}) do
-        local id = tostring(row.paramValue or "")
-        if id == "" then id = "0" end
-        local title = cleanText(row.name) or id
-        categories[#categories + 1] = { id = id, title = title }
+        local id = row.paramValue
+        if id == nil or tostring(id) == "" then id = "0" end
+        id = tostring(id)
+        categories[#categories + 1] = {
+            id = id,
+            title = cleanText(row.name) or id,
+            children = options(row.categoryList, nil),
+        }
     end
-    local statuses = {}
-    for _idx, group in ipairs(type(result.filtrateTypeList) == "table" and result.filtrateTypeList or {}) do
-        if group.paramName == "serialStatus" then
-            for _j, row in ipairs(type(group.filtrateOptionList) == "table" and group.filtrateOptionList or {}) do
-                local id = tostring(row.paramValue or "")
-                if id == "" then id = "9" end
-                statuses[#statuses + 1] = { id = id, title = cleanText(row.name) or id }
-            end
-            break
-        end
-    end
+    local statuses = options(filterRows(result, "serialStatus"), "9")
+    local words = options(filterRows(result, "totalWord"), "0")
+    local vips = options(filterRows(result, "vip"), "9")
+    local sorts, seen_sort = {}, {}
+    appendSorts(sorts, seen_sort, result.sortOptionList)
     if #categories == 0 then
-        categories = { { id = "0", title = _("全部") } }
+        categories = { { id = "0", title = _("全部"), children = {} } }
     end
     if #statuses == 0 then
         statuses = {
@@ -256,44 +285,114 @@ function Mapper.storeConfig(wire)
             { id = "1", title = _("已完结") },
         }
     end
-    return { categories = categories, statuses = statuses }
+    if #words == 0 then words = { { id = "0", title = _("全部") } } end
+    if #vips == 0 then vips = { { id = "9", title = _("全部") } } end
+    if #sorts == 0 then
+        sorts = {
+            { id = "weekOrder", title = _("热度最高") },
+            { id = "totalWord", title = _("字数最多") },
+            { id = "updateTime", title = _("最近更新") },
+            { id = "totalFavorite", title = _("总收藏") },
+        }
+    end
+    return {
+        categories = categories,
+        statuses = statuses,
+        words = words,
+        vips = vips,
+        sorts = sorts,
+    }
 end
 
 local function hasChip(list, id)
+    if type(list) ~= "table" or id == nil then return false end
     for _idx, row in ipairs(list) do
         if row.id == id then return true end
     end
     return false
 end
 
---- 解析浏览节点 `分类id:状态id`；未知节点回退到全部。
-function Mapper.parseNode(node, config)
-    local category, status = "0", "9"
-    if type(node) == "string" then
-        local cat, st = node:match("^(%d+):(%d+)$")
-        if cat and hasChip(config.categories, cat) and hasChip(config.statuses, st) then
-            category, status = cat, st
-        end
+local function categoryChildren(config, category)
+    for _idx, row in ipairs(config.categories or {}) do
+        if row.id == category then return type(row.children) == "table" and row.children or {} end
     end
-    return category, status
+    return {}
 end
 
---- 生成两个可组合的筛选组；每个 chip 的 id 都带入另一维当前值。
-function Mapper.storeGroups(config, category, status)
-    local node = category .. ":" .. status
-    local categories, statuses = {}, {}
-    for _idx, row in ipairs(config.categories) do
-        categories[#categories + 1] = { id = row.id .. ":" .. status, title = row.title }
+--- 解析浏览节点：`分类:状态:子分类:字数:VIP:排序`。
+--- 兼容旧节点 `分类:状态`；未知字段分别回退到默认值。
+function Mapper.parseNode(node, config)
+    local sorts = config.sorts or {}
+    local default_order = sorts[1] and sorts[1].id or "weekOrder"
+    local category, status, subcategory, word, vip, order = "0", "9", "0", "0", "9", default_order
+    if type(node) == "string" then
+        local cat, st, sub, w, member, sort = node:match(
+            "^(%d+):(%d+):(%d+):(%d+):(%d+):([%w_%-]+)$")
+        if not cat then
+            cat, st = node:match("^(%d+):(%d+)$")
+        end
+        if cat then
+            if hasChip(config.categories, cat) then category = cat end
+            if hasChip(config.statuses, st) then status = st end
+            local children = categoryChildren(config, category)
+            if hasChip(children, sub) then subcategory = sub end
+            if hasChip(config.words, w) then word = w end
+            if hasChip(config.vips, member) then vip = member end
+            if sort and hasChip(config.sorts, sort) then order = sort end
+        end
     end
-    for _idx, row in ipairs(config.statuses) do
-        statuses[#statuses + 1] = { id = category .. ":" .. row.id, title = row.title }
+    return category, status, subcategory, word, vip, order
+end
+
+local function storeNode(category, status, subcategory, word, vip, order)
+    return table.concat({ category, status, subcategory, word, vip, order }, ":")
+end
+
+--- 生成可组合的筛选组；每个 chip 的 id 都带入其余筛选项的当前值。
+function Mapper.storeGroups(config, category, status, subcategory, word, vip, order)
+    category = category or "0"
+    status = status or "9"
+    subcategory = subcategory or "0"
+    word = word or "0"
+    vip = vip or "9"
+    order = order or (config.sorts and config.sorts[1] and config.sorts[1].id or "weekOrder")
+    local node = storeNode(category, status, subcategory, word, vip, order)
+    local groups = {}
+    local function addGroup(rows, title, build)
+        local chips = {}
+        for _idx, row in ipairs(rows or {}) do
+            chips[#chips + 1] = { id = build(row), title = row.title }
+        end
+        if #chips > 0 then
+            local group = Browse.group(chips, node)
+            group.title = title
+            groups[#groups + 1] = group
+        end
     end
-    local groups = {
-        Browse.group(categories, node),
-        Browse.group(statuses, node),
-    }
-    groups[1].title = _("分类")
-    groups[2].title = _("状态")
+    addGroup(config.categories, _("分类"), function(row)
+        local next_sub = row.id == category and subcategory or "0"
+        return storeNode(row.id, status, next_sub, word, vip, order)
+    end)
+    local children = categoryChildren(config, category)
+    if #children > 0 then
+        local child_rows = { { id = "0", title = _("全部") } }
+        for _idx, row in ipairs(children) do child_rows[#child_rows + 1] = row end
+        addGroup(child_rows, _("子分类"), function(row)
+            return storeNode(category, status, row.id, word, vip, order)
+        end)
+    end
+    addGroup(config.statuses, _("状态"), function(row)
+        return storeNode(category, row.id, subcategory, word, vip, order)
+    end)
+    addGroup(config.words, _("字数"), function(row)
+        return storeNode(category, status, subcategory, row.id, vip, order)
+    end)
+    addGroup(config.vips, _("会员"), function(row)
+        return storeNode(category, status, subcategory, word, row.id, order)
+    end)
+    addGroup(config.sorts, _("排序"), function(row)
+        return storeNode(category, status, subcategory, word, vip, row.id)
+    end)
     return groups, node
 end
 

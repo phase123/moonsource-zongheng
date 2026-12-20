@@ -202,6 +202,43 @@ end
 
 do
     reset()
+    replies = {
+        {
+            body = json({
+                code = 200,
+                result = { pageNum = 2, pageSize = 5, pageCount = 1, bookList = {} },
+            }),
+            res = { code = 200, headers = {} },
+        },
+    }
+    local books, page, err
+    Client.storeSearchAsync({
+        category = "8101",
+        status = "0",
+        subcategory = "8415",
+        word = "1",
+        vip = "0",
+        order = "monthClick",
+        page = 2,
+        page_size = 5,
+    }, function(list, meta, reason)
+        books, page, err = list, meta, reason
+    end)
+    Assert.is_nil(err)
+    Assert.eq(#books, 0)
+    Assert.eq(page.page_no, 2)
+    Assert.is_true(has(requests[1].body, "worksTypes=8101"))
+    Assert.is_true(has(requests[1].body, "subWorksTypes=8415"))
+    Assert.is_true(has(requests[1].body, "categoryId=8415"))
+    Assert.is_true(has(requests[1].body, "totalWord=1"))
+    Assert.is_true(has(requests[1].body, "serialStatus=0"))
+    Assert.is_true(has(requests[1].body, "vip=0"))
+    Assert.is_true(has(requests[1].body, "order=monthClick"))
+    Assert.is_true(has(requests[1].body, "pageNum=2"))
+end
+
+do
+    reset()
     creds.cookie = "logon=abc; __zhct=token123"
     replies = {
         { body = json({ code = 0, result = { chapterList = {} } }), res = { code = 200, headers = {} } },
@@ -244,7 +281,7 @@ do
     reset()
     creds.cookie = "logon=abc; __zhct=token123"
     replies = {
-        { body = json({ code = 0, message = "加入成功" }), res = { code = 200, headers = {} } },
+        { body = json({ code = 42, message = "添加成功" }), res = { code = 200, headers = {} } },
         { body = json({ code = 0 }), res = { code = 200, headers = {} } },
     }
     local added, removed
@@ -252,7 +289,8 @@ do
     Client.removeShelfAsync("8", function(ok) removed = ok end)
     Assert.is_true(added)
     Assert.is_true(removed)
-    Assert.is_true(has(requests[1].url, "wwwapi.zongheng.com/api/user/addbookshelf"))
+    Assert.is_true(has(requests[1].url, "homeapi.zongheng.com/api/user/addbookshelf"))
+    Assert.eq(requests[1].opts.headers.Host, "wwwapi.zongheng.com")
     Assert.is_true(has(requests[1].body, "bookId=7"))
     Assert.is_true(has(requests[2].url, "homeapi.zongheng.com/api/delFavoritesBook"))
     Assert.is_true(has(requests[2].body, "idsStr=8"))

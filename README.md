@@ -11,7 +11,7 @@
 
 ## 功能
 
-- 搜索与分类发现
+- 搜索与分类发现（子分类、连载状态、字数、会员与排序筛选）
 - 书籍详情与完整目录
 - 免费章节阅读、预取和整本缓存
 - 浏览器扩展授权 / 粘贴 Cookie 登录
@@ -41,6 +41,6 @@ MOON_DIR=/path/to/moon tools/run-tests.sh tests/zongheng/mapper_spec.lua
 打包：
 
 ```sh
-tools/package.sh 0.1.0
+tools/package.sh 0.2.0
 ```
 
